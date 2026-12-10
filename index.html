@@ -267,13 +267,31 @@
   }
   .patient-item.active .p-del{color:#f3c9c2;}
   .patient-item .p-del:hover{opacity:1;}
+  .duration-note{font-size:11px;color:var(--ink-soft);margin:4px 0 0;}
+  #dm-duration{background:var(--teal-tint);font-weight:700;color:var(--teal-deep);}
+  .visit-detail td{padding:8px 8px 13px;border-bottom:2px solid var(--line);background:#f7faf9;}
+  .visit-main td{border-bottom:0;padding-top:10px;}
+  .visit-notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+  .visit-notes label{margin:0 0 4px;}
+  .visit-notes textarea{min-height:58px;width:100%;}
+  .note-added{color:#23764d;} .note-stopped{color:#b3402f;} .note-event{color:#67469a;}
+  .event-history{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;}
+  .event-history h3{font-size:13px;margin:0 0 6px;color:var(--teal-deep);}
+  .event-history ol{list-style:none;margin:0;padding:0;}
+  .event-history li{display:grid;grid-template-columns:132px minmax(0,1fr);gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px;}
+  .event-history li:last-child{border-bottom:0;}
+  .event-number{display:inline-block;min-width:23px;text-align:center;background:#e8e3f3;color:#503785;border-radius:5px;font-weight:700;margin-right:5px;padding:1px 4px;}
+  .event-text{white-space:pre-wrap;overflow-wrap:anywhere;}
+  .event-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;margin:5px 0;}
+  .event-legend span::before{content:'●';margin-right:4px;}
+  @media(max-width:640px){.visit-notes{grid-template-columns:1fr;}.event-history li{grid-template-columns:1fr;gap:3px;}}
   .patient-empty{font-size:12px;color:var(--ink-soft);padding:12px;text-align:center;}
 </style>
 </head>
 <body>
 
 <header>
-  <h1>eGFRスロープ管理ツール</h1>
+  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.1</span></h1>
   <p>肥満・代謝外来 腎機能フォローアップ支援 &mdash; 傾き(スロープ)は mL/min/1.73m²/年 で算出</p>
 </header>
 
@@ -328,6 +346,18 @@
 
       <label>基礎疾患(フリーコメント)</label>
       <textarea id="p-comorbid" placeholder="例: 2型糖尿病、高血圧、脂質異常症、閉塞性睡眠時無呼吸症候群 など"></textarea>
+
+      <div class="row2">
+        <div>
+          <label for="p-dm-onset">糖尿病発症年（西暦）</label>
+          <input type="number" id="p-dm-onset" min="1000" step="1" placeholder="例: 2015">
+        </div>
+        <div>
+          <label for="dm-duration">糖尿病罹病歴（年）</label>
+          <input type="text" id="dm-duration" readonly value="—">
+        </div>
+      </div>
+      <p class="duration-note" id="duration-note">現在の西暦 − 発症年（自動計算）</p>
 
       <label>使用薬剤(フリーコメント)</label>
       <textarea id="p-meds" placeholder="例: SGLT2阻害薬、ARB、GLP-1受容体作動薬 など"></textarea>
@@ -394,6 +424,12 @@
       <div class="chart-box" id="chart-box" style="display:none;">
         <canvas id="egfr-chart"></canvas>
       </div>
+      <section id="event-history" class="event-history" hidden aria-label="薬剤変更・イベントの履歴">
+        <h3>薬剤変更・イベントの履歴</h3>
+        <div class="event-legend"><span class="note-added">追加薬剤</span><span class="note-stopped">中止薬剤</span><span class="note-event">イベント</span></div>
+        <p class="footnote" id="event-help">グラフ上の番号と下の履歴が対応します。縦線は記録日を示し、eGFR値を補完するものではありません。</p>
+        <ol id="event-list"></ol>
+      </section>
       <p class="footnote">
         判定目安(KDIGO基準に準拠): <span class="badge badge-stable">安定</span> 低下 3 mL/min/1.73m²/年未満 ／
         <span class="badge badge-watch">経過観察</span> 3〜5未満 ／
@@ -408,6 +444,7 @@
       <div class="toolbar">
         <button class="btn small" id="add-visit-btn" onclick="addVisit()">＋ 受診データを追加</button>
       </div>
+      <p class="footnote">各受診日の下に薬剤変更・イベントを記録できます。eGFR未測定の日は空欄のまま記録できます。</p>
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -436,7 +473,7 @@ function uid(){ return 'p' + newUUID(); }
 
 function blankProfile(){
   return {
-    id:'', age:'', sex:'male', height:'', weight:'', comorbid:'', meds:'',
+    id:'', age:'', sex:'male', height:'', weight:'', comorbid:'', meds:'', dmOnsetYear:'',
     renalProtective:{ aceArb:false, mra:false, sglt2:false, glp1:false, arni:false },
     relatedDrugs:{ urateLowering:false, diuretic:false }
   };
@@ -452,7 +489,7 @@ function addPatient(){
   const newPatient = {
     id: uid(),
     profile: blankProfile(),
-    visits: [{ id: uid(), date:'', egfr:'', protein:'未実施', albumin:'' }, { id: uid(), date:'', egfr:'', protein:'未実施', albumin:'' }]
+    visits: [{ id: uid(), date:'', egfr:'', protein:'未実施', albumin:'', addedMeds:'', stoppedMeds:'', eventNote:'' }, { id: uid(), date:'', egfr:'', protein:'未実施', albumin:'', addedMeds:'', stoppedMeds:'', eventNote:'' }]
   };
   patients.push(newPatient);
   currentPatientId = newPatient.id;
@@ -488,7 +525,7 @@ function quickSlopeLabel(pt){
     .filter(v => v.date && v.egfr !== '' && !isNaN(parseFloat(v.egfr)))
     .map(v => ({ date:v.date, egfr:parseFloat(v.egfr) }))
     .sort((a,b) => new Date(a.date) - new Date(b.date));
-  if(valid.length < 2) return { text: 'データ不足', cls:'' };
+  if(new Set(valid.map(v=>v.date)).size < 2) return { text: 'データ不足', cls:'' };
   const t0 = new Date(valid[0].date).getTime();
   const points = valid.map(v => ({ t:(new Date(v.date).getTime()-t0)/(1000*60*60*24*365.25), y:v.egfr }));
   const { slope } = linearRegression(points);
@@ -568,6 +605,7 @@ function bindProfileField(inputId, field){
     if(!pt) return;
     pt.profile[field] = el.value;
     if(field === 'height' || field === 'weight') updateBMI();
+    if(field === 'dmOnsetYear') updateDuration();
     if(field === 'id') renderPatientList();
     saveChanges();
   };
@@ -581,6 +619,7 @@ bindProfileField('p-height','height');
 bindProfileField('p-weight','weight');
 bindProfileField('p-comorbid','comorbid');
 bindProfileField('p-meds','meds');
+bindProfileField('p-dm-onset','dmOnsetYear');
 
 const renalDrugFields = [
   ['rp-ace-arb','aceArb'],
@@ -614,7 +653,7 @@ relatedDrugFields.forEach(([inputId, field]) => {
 });
 
 function setFormDisabled(disabled){
-  ['p-id','p-age','p-sex','p-height','p-weight','p-comorbid','p-meds','add-visit-btn'].forEach(id => {
+  ['p-id','p-age','p-sex','p-height','p-weight','p-comorbid','p-meds','p-dm-onset','add-visit-btn'].forEach(id => {
     document.getElementById(id).disabled = disabled;
   });
   renalDrugFields.forEach(([inputId]) => {
@@ -635,6 +674,8 @@ function loadPatientIntoForm(){
     document.getElementById('p-weight').value = '';
     document.getElementById('p-comorbid').value = '';
     document.getElementById('p-meds').value = '';
+    document.getElementById('p-dm-onset').value = '';
+    updateDuration();
     renalDrugFields.forEach(([inputId]) => { document.getElementById(inputId).checked = false; });
     relatedDrugFields.forEach(([inputId]) => { document.getElementById(inputId).checked = false; });
     setFormDisabled(true);
@@ -650,6 +691,8 @@ function loadPatientIntoForm(){
   document.getElementById('p-weight').value = pt.profile.weight || '';
   document.getElementById('p-comorbid').value = pt.profile.comorbid || '';
   document.getElementById('p-meds').value = pt.profile.meds || '';
+  document.getElementById('p-dm-onset').value = pt.profile.dmOnsetYear || '';
+  updateDuration();
   const renalProtective = pt.profile.renalProtective || {};
   renalDrugFields.forEach(([inputId, field]) => {
     document.getElementById(inputId).checked = !!renalProtective[field];
@@ -667,7 +710,7 @@ function loadPatientIntoForm(){
 function addVisit(){
   const pt = getCurrentPatient();
   if(!pt) return;
-  pt.visits.push({ id: uid(), date:'', egfr:'', protein:'未実施', albumin:'' });
+  pt.visits.push({ id: uid(), date:'', egfr:'', protein:'未実施', albumin:'', addedMeds:'', stoppedMeds:'', eventNote:'' });
   renderVisits();
   saveChanges();
 }
@@ -719,6 +762,7 @@ function renderVisits(){
   pt.visits.forEach(v => {
     if(!v.id) v.id = uid();
     const tr = document.createElement('tr');
+    tr.className = 'visit-main';
 
     const tdDate = document.createElement('td');
     const inDate = document.createElement('input');
@@ -759,8 +803,90 @@ function renderVisits(){
 
     tr.append(tdDate, tdEgfr, tdProt, tdAlb, tdDel);
     tbody.appendChild(tr);
+    const detail = document.createElement('tr');
+    detail.className = 'visit-detail';
+    const cell = document.createElement('td'); cell.colSpan = 5;
+    const notes = document.createElement('div'); notes.className = 'visit-notes';
+    visitNoteFields.forEach(({field,label,cls,placeholder}) => {
+      const wrap = document.createElement('div');
+      const input = document.createElement('textarea');
+      input.id = 'note-'+v.id+'-'+field;
+      input.rows = 2; input.value = v[field] || ''; input.placeholder = placeholder;
+      input.oninput = e => updateVisit(v.id,field,e.target.value);
+      const title = document.createElement('label'); title.htmlFor = input.id;
+      title.className = cls; title.textContent = label;
+      wrap.append(title,input); notes.appendChild(wrap);
+    });
+    cell.appendChild(notes); detail.appendChild(cell); tbody.appendChild(detail);
   });
   recompute();
+}
+
+function updateDuration(){
+  const nowYear = new Date().getFullYear();
+  const input = document.getElementById('p-dm-onset');
+  const output = document.getElementById('dm-duration');
+  const note = document.getElementById('duration-note');
+  input.max = nowYear;
+  const value = input.value.trim(), year = Number(value);
+  const valid = /^\d{4}$/.test(value) && year >= 1000 && year <= nowYear;
+  output.value = valid ? String(nowYear-year) : '—';
+  note.textContent = value && !valid ? '発症年は現在以前の西暦4桁で入力してください。' : nowYear+'年 − 発症年（年単位の概算）';
+  input.setCustomValidity(value && !valid ? '発症年は現在以前の西暦4桁で入力してください。' : '');
+}
+function scheduleDurationRefresh(){
+  updateDuration();
+  const now = new Date(), midnight = new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
+  setTimeout(scheduleDurationRefresh, Math.max(1000,midnight-now+50));
+}
+const visitNoteFields = [
+  {field:'addedMeds',label:'追加薬剤',cls:'note-added',color:'#23764d',placeholder:'例: フォシーガ 10 mg 開始'},
+  {field:'stoppedMeds',label:'中止薬剤',cls:'note-stopped',color:'#b3402f',placeholder:'例: 利尿剤 中止'},
+  {field:'eventNote',label:'イベント',cls:'note-event',color:'#67469a',placeholder:'例: 入院、脱水、手術、感染症など'}
+];
+function collectEvents(pt){
+  const groups = new Map(), undated = [];
+  for(const v of pt?.visits || []){
+    const notes = visitNoteFields.map(f=>({...f,text:String(v[f.field]??'').trim()})).filter(f=>f.text);
+    if(!notes.length)continue;
+    if(!v.date || !Number.isFinite(dayNum(v.date))){undated.push({date:'',notes});continue;}
+    const day=dayNum(v.date);
+    if(!groups.has(day))groups.set(day,{date:v.date,day,notes:[]});
+    groups.get(day).notes.push(...notes);
+  }
+  return {dated:[...groups.values()].sort((a,b)=>a.day-b.day).map((e,i)=>({...e,number:i+1})),undated};
+}
+function renderEventHistory(events, graphVisible){
+  const section=document.getElementById('event-history'), list=document.getElementById('event-list');
+  list.replaceChildren();section.hidden=!events.dated.length&&!events.undated.length;
+  document.getElementById('event-help').textContent=graphVisible ? 'グラフ上の番号と下の履歴が対応します。近い日付の番号はまとめて表示することがあります。縦線は記録日を示し、eGFR値を補完するものではありません。' : '日付を入力するとグラフ上に表示されます。';
+  for(const e of [...events.dated,...events.undated]){
+    const li=document.createElement('li'), date=document.createElement('div'), body=document.createElement('div');
+    if(e.number){const badge=document.createElement('span');badge.className='event-number';badge.textContent=e.number;date.appendChild(badge);}
+    date.appendChild(document.createTextNode(e.date?formatDayNum(e.day):'日付未入力'));
+    for(const n of e.notes){const line=document.createElement('div'), strong=document.createElement('strong');strong.className=n.cls;strong.textContent=n.label+'：';line.className='event-text';line.append(strong,document.createTextNode(n.text));body.appendChild(line);}
+    li.append(date,body);list.appendChild(li);
+  }
+}
+// Independent date annotations: never generate fictitious eGFR values.
+function eventMarkerPlugin(events){
+  return {id:'visitEventMarkers',beforeDatasetsDraw(c){
+    const {ctx,chartArea:a,scales:{x}}=c;if(!a||!x||!events.length)return;
+    ctx.save();
+    for(const e of events){const px=x.getPixelForValue(e.day);const types=[...new Set(e.notes.map(n=>n.color))];
+      ctx.strokeStyle=types.length===1?types[0]:'#67469a';ctx.globalAlpha=.78;ctx.lineWidth=1.5;ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(px,a.top);ctx.lineTo(px,a.bottom);ctx.stroke();}
+    ctx.restore();
+  },afterDatasetsDraw(c){
+    const {ctx,chartArea:a,scales:{x}}=c;if(!a||!x||!events.length)return;
+    ctx.save();ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    // Cluster nearby labels rather than overlaying unreadable text.
+    const clusters=[];const textFor=g=>g.first===g.last?String(g.first):g.first+'–'+g.last;
+    const bounds=g=>{const w=ctx.measureText(textFor(g)).width+14;const center=Math.max(a.left+w/2,Math.min(a.right-w/2,(g.left+g.right)/2));return {w,center,left:center-w/2,right:center+w/2};};
+    for(const e of events){const px=x.getPixelForValue(e.day);let g={first:e.number,last:e.number,left:px,right:px,colors:[...new Set(e.notes.map(n=>n.color))]};
+      while(clusters.length && bounds(clusters.at(-1)).right+4>bounds(g).left){const prev=clusters.pop();g={first:prev.first,last:g.last,left:prev.left,right:g.right,colors:[...new Set([...prev.colors,...g.colors])]};}clusters.push(g);}
+    for(const g of clusters){const {w,center}=bounds(g);const yy=a.top-11;ctx.fillStyle=g.colors.length===1?g.colors[0]:'#67469a';ctx.fillRect(center-w/2,yy-9,w,18);ctx.fillStyle='#fff';ctx.fillText(textFor(g),center,yy);}
+    ctx.restore();
+  }};
 }
 
 function updateBMI(){
@@ -807,60 +933,33 @@ function recompute(){
   const emptyNote = document.getElementById('empty-note');
   const chartBox = document.getElementById('chart-box');
   const panel = document.getElementById('slope-panel');
-
-  if(!pt){
-    emptyNote.textContent = '患者を選択または新規登録してください。';
-    emptyNote.style.display = 'block';
-    chartBox.style.display = 'none';
-    setMetricNA();
-    return;
-  }
-
-  const valid = pt.visits
-    .filter(v => v.date && v.egfr !== '' && !isNaN(parseFloat(v.egfr)))
-    .map(v => ({ date: v.date, egfr: parseFloat(v.egfr) }))
-    .sort((a,b) => new Date(a.date) - new Date(b.date));
-
-  if(valid.length < 2){
-    emptyNote.textContent = '受診データを2件以上入力するとグラフとスロープが表示されます。';
-    emptyNote.style.display = 'block';
-    chartBox.style.display = 'none';
-    setMetricNA();
-    return;
-  }
-
-  emptyNote.style.display = 'none';
-  chartBox.style.display = 'block';
-
-  const t0 = new Date(valid[0].date).getTime();
-  const points = valid.map(v => ({
-    t: (new Date(v.date).getTime() - t0) / (1000*60*60*24*365.25),
-    y: v.egfr,
-    date: v.date
-  }));
-
-  const { slope, intercept, r2 } = linearRegression(points);
-  const slopeYear = slope;
-  const slopeMonth = slope/12;
-
-  const metrics = panel.querySelectorAll('.metric');
-  const status = classify(slopeYear);
-
-  metrics[0].className = 'metric ' + status.cls;
-  document.getElementById('slope-year').textContent =
-    (slopeYear >= 0 ? '+' : '') + slopeYear.toFixed(2) + '  ' +
-    '(' + status.badge + ')';
-  document.getElementById('slope-month').textContent =
-    (slopeMonth >= 0 ? '+' : '') + slopeMonth.toFixed(3);
-  document.getElementById('r2-val').textContent = r2.toFixed(3);
-
-  try{
-    renderChart(valid, slope, intercept, t0);
-  } catch(chartErr){
-    chartBox.style.display = 'none';
-    emptyNote.style.display = 'block';
-    emptyNote.textContent = 'グラフの描画中にエラーが発生しました: ' + chartErr.message;
-    console.error(chartErr);
+  const events=collectEvents(pt);
+  const valid = (pt?.visits || [])
+    .filter(v => v.date && Number.isFinite(dayNum(v.date)) && v.egfr !== '' && Number.isFinite(parseFloat(v.egfr)))
+    .map(v => ({date:v.date,egfr:parseFloat(v.egfr)}))
+    .sort((a,b)=>dayNum(a.date)-dayNum(b.date));
+  const enough = new Set(valid.map(v=>dayNum(v.date))).size>=2;
+  const show = valid.length>0 || events.dated.length>0;
+  renderEventHistory(events,show);
+  emptyNote.style.display = enough?'none':'block';
+  emptyNote.textContent = !pt?'患者を選択または新規登録してください。':enough?'':valid.length?'異なる日付のeGFR実測値を2件以上入力するとスロープが表示されます。':'eGFR実測値がありません。日付のある薬剤変更・イベントのみ表示できます。';
+  chartBox.style.display = show?'block':'none';
+  if(!show){if(chart){chart.destroy();chart=null;}setMetricNA();return;}
+  let slope=null,intercept=null,t0=null;
+  if(enough){
+    t0 = new Date(valid[0].date).getTime();
+    const points = valid.map(v=>({t:(new Date(v.date).getTime()-t0)/(86400000*365.25),y:v.egfr}));
+    const result=linearRegression(points);slope=result.slope;intercept=result.intercept;
+    const status=classify(slope),metrics=panel.querySelectorAll('.metric');
+    metrics[0].className='metric '+status.cls;
+    document.getElementById('slope-year').textContent=(slope>=0?'+':'')+slope.toFixed(2)+'  ('+status.badge+')';
+    const month=slope/12;
+    document.getElementById('slope-month').textContent=(month>=0?'+':'')+month.toFixed(3);
+    document.getElementById('r2-val').textContent=result.r2.toFixed(3);
+  }else setMetricNA();
+  try{renderChart(valid,slope,intercept,t0,events.dated);}catch(chartErr){
+    chartBox.style.display='none';emptyNote.style.display='block';
+    emptyNote.textContent='グラフの描画中にエラーが発生しました: '+chartErr.message;console.error(chartErr);
   }
 }
 
@@ -885,21 +984,21 @@ function formatDayNum(value){
   return `${y}/${m}/${day}`;
 }
 
-function renderChart(valid, slope, intercept, t0){
+function renderChart(valid, slope, intercept, t0, events){
   const ctx = document.getElementById('egfr-chart').getContext('2d');
   const scatterData = valid.map(v => ({ x: dayNum(v.date), y: v.egfr }));
 
-  const tFirst = 0;
-  const lastDate = new Date(valid[valid.length-1].date);
-  const tLast = (lastDate.getTime() - t0)/(1000*60*60*24*365.25);
-  const lineData = [
-    { x: dayNum(valid[0].date), y: slope*tFirst + intercept },
-    { x: dayNum(valid[valid.length-1].date), y: slope*tLast + intercept }
+  const lineData = slope===null?[]:[
+    {x:dayNum(valid[0].date),y:intercept},
+    {x:dayNum(valid.at(-1).date),y:slope*(new Date(valid.at(-1).date).getTime()-t0)/(86400000*365.25)+intercept}
   ];
+  const days=[...scatterData.map(v=>v.x),...events.map(e=>e.day)];
+  const minDay=Math.min(...days),maxDay=Math.max(...days),pad=Math.max(2,(maxDay-minDay)*.04);
 
   if(chart) chart.destroy();
   chart = new Chart(ctx, {
     type: 'scatter',
+    plugins: [eventMarkerPlugin(events)],
     data: {
       datasets: [
         {
@@ -920,13 +1019,15 @@ function renderChart(valid, slope, intercept, t0){
           pointRadius: 0,
           fill: false
         }
-      ]
+      ].filter(d=>d.data.length)
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
+      layout: {padding:{top:events.length?24:0}},
       plugins: {
-        legend: { labels: { font: { family: "'Noto Sans JP',sans-serif", size: 11 } } },
+        legend: { position:events.length?'bottom':'top', display:valid.length>0, labels: { font: { family: "'Noto Sans JP',sans-serif", size: 11 } } },
         tooltip: {
           callbacks: {
             title: items => items.length ? formatDayNum(items[0].parsed.x) : ''
@@ -936,6 +1037,7 @@ function renderChart(valid, slope, intercept, t0){
       scales: {
         x: {
           type: 'linear',
+          min:Math.floor(minDay-pad),max:Math.ceil(maxDay+pad),
           ticks: {
             callback: value => formatDayNum(value),
             font: { family: "'Noto Sans JP',sans-serif", size: 11 },
@@ -945,6 +1047,7 @@ function renderChart(valid, slope, intercept, t0){
           grid: { color: '#eef2f1' }
         },
         y: {
+          display:valid.length>0,
           title: { display: true, text: 'eGFR (mL/min/1.73m²)', font:{family:"'Noto Sans JP',sans-serif"} },
           grid: { color: '#eef2f1' }
         }
@@ -959,8 +1062,8 @@ const SYNC_FORMAT='egfr-slope-records-v1';
 const newUUID=()=>crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
 const deviceId=newUUID();
 let records=new Map(), clock=0, committed=new Map(), savedRaw=null, saveError='', syncError='', stale=false, syncDir=null, busy=false, syncTimer=null, lastSync='', remote=new Map(), seenFiles=new Set(), deferred=false;
-const profileFields=['id','age','sex','height','weight','comorbid','meds'];
-const visitFields=['date','egfr','protein','albumin'];
+const profileFields=['id','age','sex','height','weight','comorbid','meds','dmOnsetYear'];
+const visitFields=['date','egfr','protein','albumin','addedMeds','stoppedMeds','eventNote'];
 const key=(...parts)=>JSON.stringify(parts);
 function flatten(list){
   const out=new Map();
@@ -1000,7 +1103,7 @@ function rebuild(){
     const k=JSON.parse(r.k),p=ps.get(k[0]);if(!p)continue;
     if(k.length===3&&k[1]==='profile')p.profile[k[2]]=r.v;
     if(k.length===3&&k[1]!=='profile')p.profile[k[1]][k[2]]=r.v;
-    if(k.length===4&&k[3]==='exists'&&r.v===true){const v={id:k[2],date:'',egfr:'',protein:'未実施',albumin:''};vs.set(key(k[0],k[2]),v);p.visits.push(v);}
+    if(k.length===4&&k[3]==='exists'&&r.v===true){const v={id:k[2],date:'',egfr:'',protein:'未実施',albumin:'',addedMeds:'',stoppedMeds:'',eventNote:''};vs.set(key(k[0],k[2]),v);p.visits.push(v);}
   }
   for(const r of records.values()){const k=JSON.parse(r.k);if(k.length===4&&k[3]!=='exists'){const v=vs.get(key(k[0],k[2]));if(v)v[k[3]]=r.v;}}
   patients=Array.from(ps.values());if(!ps.has(currentPatientId))currentPatientId=patients[0]?.id??null;
@@ -1030,7 +1133,7 @@ function saveChanges(){
   if(changes.length){clock++;for(const [k,v] of changes)records.set(k,{k,v,n:clock,writer:deviceId});committed=next;}
   const ok=persistRecords();if(ok&&syncDir){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,1000);}return ok;
 }
-function editing(){const el=document.activeElement;return !!el&&(el.matches('#p-id,#p-age,#p-sex,#p-height,#p-weight,#p-comorbid,#p-meds,#visit-body input,#visit-body select'));}
+function editing(){const el=document.activeElement;return !!el&&(el.matches('#p-id,#p-age,#p-sex,#p-height,#p-weight,#p-comorbid,#p-meds,#p-dm-onset,#visit-body input,#visit-body select,#visit-body textarea'));}
 function handleDB(value,write=false){return new Promise((resolve,reject)=>{const req=indexedDB.open('egfr-slope-handles-v2',1);req.onupgradeneeded=()=>req.result.createObjectStore('handles');req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,tx=db.transaction('handles',write?'readwrite':'readonly'),s=tx.objectStore('handles');const q=write?(value?s.put(value,'sync'):s.delete('sync')):s.get('sync');tx.oncomplete=()=>{db.close();resolve(q.result)};tx.onerror=()=>{db.close();reject(tx.error)};tx.onabort=()=>{db.close();reject(tx.error)};};});}
 async function connectSync(){
   if(!window.showDirectoryPicker)return;
@@ -1073,7 +1176,7 @@ function downloadBackup(){
 function normalizeLegacy(data){
   const loaded=Array.isArray(data?.patients)?data.patients:data?.profile?[{id:uid(),profile:data.profile,visits:data.visits||[]}]:null;
   if(!loaded)throw Error('患者データの形式が異なります');
-  return loaded.map(p=>{if(!p||!p.profile||!Array.isArray(p.visits||[]))throw Error('患者データが不正です');const profile=blankProfile();for(const f of profileFields)if(p.profile[f]!=null)profile[f]=String(p.profile[f]);for(const [g,fs] of [['renalProtective',renalDrugFields],['relatedDrugs',relatedDrugFields]])for(const [,f] of fs)profile[g][f]=p.profile[g]?.[f]===true;return {id:String(p.id||uid()),profile,visits:(p.visits||[]).map(v=>{const x={id:String(v.id||uid()),date:'',egfr:'',protein:'未実施',albumin:''};for(const f of visitFields)if(v[f]!=null)x[f]=String(v[f]);return x;})};});
+  return loaded.map(p=>{if(!p||!p.profile||!Array.isArray(p.visits||[]))throw Error('患者データが不正です');const profile=blankProfile();for(const f of profileFields)if(p.profile[f]!=null)profile[f]=String(p.profile[f]);for(const [g,fs] of [['renalProtective',renalDrugFields],['relatedDrugs',relatedDrugFields]])for(const [,f] of fs)profile[g][f]=p.profile[g]?.[f]===true;return {id:String(p.id||uid()),profile,visits:(p.visits||[]).map(v=>{const x={id:String(v.id||uid()),date:'',egfr:'',protein:'未実施',albumin:'',addedMeds:'',stoppedMeds:'',eventNote:''};for(const f of visitFields)if(v[f]!=null)x[f]=String(v[f]);return x;})};});
 }
 async function importBackup(event){
   const f=event.target.files[0];event.target.value='';if(!f)return;
@@ -1094,6 +1197,10 @@ function initStorage(){
   window.addEventListener('focus',runSync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)runSync();});document.addEventListener('focusout',()=>{if(deferred)setTimeout(runSync,50);});setInterval(()=>{if(!document.hidden)runSync();},15000);
 }
 initStorage();
+scheduleDurationRefresh();
+window.addEventListener('focus',updateDuration);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateDuration();});
+setInterval(updateDuration,60000);
 
 </script>
 </body>
