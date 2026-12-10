@@ -291,7 +291,7 @@
 <body>
 
 <header>
-  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.1</span></h1>
+  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.3</span></h1>
   <p>肥満・代謝外来 腎機能フォローアップ支援 &mdash; 傾き(スロープ)は mL/min/1.73m²/年 で算出</p>
 </header>
 
@@ -402,7 +402,7 @@
   <div>
 
     <div class="card">
-      <h2>eGFR 推移とスロープ</h2>
+      <h2>eGFR・尿アルブミン推移とスロープ</h2>
       <div class="slope-panel" id="slope-panel">
         <div class="metric status-na">
           <div class="m-label">年間スロープ</div>
@@ -421,6 +421,7 @@
         </div>
       </div>
       <div class="empty-note" id="empty-note">受診データを2件以上入力するとグラフとスロープが表示されます。</div>
+      <p class="footnote" style="margin:6px 0">左軸：eGFR（緑の点）、右軸：尿アルブミン mg/gCr（青の四角・実測値を結ぶ線）。未測定は描画しません。スロープはeGFRのみで計算します。</p>
       <div class="chart-box" id="chart-box" style="display:none;">
         <canvas id="egfr-chart"></canvas>
       </div>
@@ -859,7 +860,7 @@ function collectEvents(pt){
 function renderEventHistory(events, graphVisible){
   const section=document.getElementById('event-history'), list=document.getElementById('event-list');
   list.replaceChildren();section.hidden=!events.dated.length&&!events.undated.length;
-  document.getElementById('event-help').textContent=graphVisible ? 'グラフ上の番号と下の履歴が対応します。近い日付の番号はまとめて表示することがあります。縦線は記録日を示し、eGFR値を補完するものではありません。' : '日付を入力するとグラフ上に表示されます。';
+  document.getElementById('event-help').textContent=graphVisible ? 'グラフ上の番号と下の履歴が対応します。青字の数値は尿アルブミン（mg/gCr）です。近い日付の番号はまとめて表示することがあります。縦線は記録日を示し、eGFR値を補完するものではありません。' : '日付を入力するとグラフ上に表示されます。';
   for(const e of [...events.dated,...events.undated]){
     const li=document.createElement('li'), date=document.createElement('div'), body=document.createElement('div');
     if(e.number){const badge=document.createElement('span');badge.className='event-number';badge.textContent=e.number;date.appendChild(badge);}
@@ -885,6 +886,28 @@ function eventMarkerPlugin(events){
     for(const e of events){const px=x.getPixelForValue(e.day);let g={first:e.number,last:e.number,left:px,right:px,colors:[...new Set(e.notes.map(n=>n.color))]};
       while(clusters.length && bounds(clusters.at(-1)).right+4>bounds(g).left){const prev=clusters.pop();g={first:prev.first,last:g.last,left:prev.left,right:g.right,colors:[...new Set([...prev.colors,...g.colors])]};}clusters.push(g);}
     for(const g of clusters){const {w,center}=bounds(g);const yy=a.top-11;ctx.fillStyle=g.colors.length===1?g.colors[0]:'#67469a';ctx.fillRect(center-w/2,yy-9,w,18);ctx.fillStyle='#fff';ctx.fillText(textFor(g),center,yy);}
+    ctx.restore();
+  }};
+}
+
+function albuminLabelPlugin(albumin){
+  return {id:'albuminDateLabels',afterDraw(c){
+    const {ctx,chartArea:a,scales:{x}}=c;
+    if(!a||!x||!albumin.length) return;
+    ctx.save();
+    ctx.fillStyle='#245fb7';
+    ctx.font='bold 11px sans-serif';
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    let lastPx=-Infinity, lastLevel=0;
+    for(const item of albumin){
+      const px=x.getPixelForValue(dayNum(item.date));
+      const level = px-lastPx<30 ? 1-lastLevel : 0;
+      const y = a.bottom-10-level*13;
+      ctx.fillText(formatAlbuminValue(item.albumin), px, y);
+      lastPx=px;
+      lastLevel=level;
+    }
     ctx.restore();
   }};
 }
@@ -928,6 +951,11 @@ function classify(slopeYear){
   return {cls:'status-rapid', badge:'急速進行'};
 }
 
+function collectAlbumin(pt) {
+  return ((pt && pt.visits) || []).filter(function(v) {
+    return v.date && isFinite(dayNum(v.date)) && v.albumin != null && String(v.albumin).trim() !== '' && isFinite(Number(v.albumin)) && Number(v.albumin) >= 0;
+  }).map(function(v) { return {date:v.date, albumin:Number(v.albumin)}; }).sort(function(a,b) { return dayNum(a.date)-dayNum(b.date); });
+}
 function recompute(){
   const pt = getCurrentPatient();
   const emptyNote = document.getElementById('empty-note');
@@ -939,10 +967,11 @@ function recompute(){
     .map(v => ({date:v.date,egfr:parseFloat(v.egfr)}))
     .sort((a,b)=>dayNum(a.date)-dayNum(b.date));
   const enough = new Set(valid.map(v=>dayNum(v.date))).size>=2;
-  const show = valid.length>0 || events.dated.length>0;
+  const albumin = collectAlbumin(pt);
+  const show = valid.length>0 || albumin.length>0 || events.dated.length>0;
   renderEventHistory(events,show);
   emptyNote.style.display = enough?'none':'block';
-  emptyNote.textContent = !pt?'患者を選択または新規登録してください。':enough?'':valid.length?'異なる日付のeGFR実測値を2件以上入力するとスロープが表示されます。':'eGFR実測値がありません。日付のある薬剤変更・イベントのみ表示できます。';
+  emptyNote.textContent = !pt?'患者を選択または新規登録してください。':enough?'':valid.length?'異なる日付のeGFR実測値を2件以上入力するとスロープが表示されます。':'eGFR実測値がありません。尿アルブミン・薬剤変更・イベントは日付のある記録を表示します。';
   chartBox.style.display = show?'block':'none';
   if(!show){if(chart){chart.destroy();chart=null;}setMetricNA();return;}
   let slope=null,intercept=null,t0=null;
@@ -957,7 +986,7 @@ function recompute(){
     document.getElementById('slope-month').textContent=(month>=0?'+':'')+month.toFixed(3);
     document.getElementById('r2-val').textContent=result.r2.toFixed(3);
   }else setMetricNA();
-  try{renderChart(valid,slope,intercept,t0,events.dated);}catch(chartErr){
+  try{renderChart(valid, slope, intercept, t0, events.dated, albumin);}catch(chartErr){
     chartBox.style.display='none';emptyNote.style.display='block';
     emptyNote.textContent='グラフの描画中にエラーが発生しました: '+chartErr.message;console.error(chartErr);
   }
@@ -984,7 +1013,16 @@ function formatDayNum(value){
   return `${y}/${m}/${day}`;
 }
 
-function renderChart(valid, slope, intercept, t0, events){
+function formatAlbuminValue(value){
+  const n = Number(value);
+  if(!Number.isFinite(n)) return '';
+  if(n >= 100) return String(Math.round(n));
+  if(n >= 10) return n.toFixed(1).replace(/\.0$/,'');
+  if(n >= 1) return n.toFixed(2).replace(/0+$/,'').replace(/\.$/,'');
+  return n.toPrecision(2).replace(/0+$/,'').replace(/\.$/,'');
+}
+
+function renderChart(valid, slope, intercept, t0, events, albumin){
   const ctx = document.getElementById('egfr-chart').getContext('2d');
   const scatterData = valid.map(v => ({ x: dayNum(v.date), y: v.egfr }));
 
@@ -992,17 +1030,18 @@ function renderChart(valid, slope, intercept, t0, events){
     {x:dayNum(valid[0].date),y:intercept},
     {x:dayNum(valid.at(-1).date),y:slope*(new Date(valid.at(-1).date).getTime()-t0)/(86400000*365.25)+intercept}
   ];
-  const days=[...scatterData.map(v=>v.x),...events.map(e=>e.day)];
+  const days=[...scatterData.map(v=>v.x),...albumin.map(v=>dayNum(v.date)),...events.map(e=>e.day)];
   const minDay=Math.min(...days),maxDay=Math.max(...days),pad=Math.max(2,(maxDay-minDay)*.04);
 
   if(chart) chart.destroy();
   chart = new Chart(ctx, {
     type: 'scatter',
-    plugins: [eventMarkerPlugin(events)],
+    plugins: [eventMarkerPlugin(events), albuminLabelPlugin(albumin)],
     data: {
       datasets: [
         {
           label: 'eGFR 実測値',
+          yAxisID: 'y',
           data: scatterData,
           backgroundColor: '#0f6e63',
           borderColor: '#0f6e63',
@@ -1011,6 +1050,7 @@ function renderChart(valid, slope, intercept, t0, events){
         },
         {
           label: '回帰直線',
+          yAxisID: 'y',
           data: lineData,
           type: 'line',
           borderColor: '#b3402f',
@@ -1047,7 +1087,7 @@ function renderChart(valid, slope, intercept, t0, events){
           grid: { color: '#eef2f1' }
         },
         y: {
-          display:valid.length>0,
+          position:'left',display:valid.length>0,
           title: { display: true, text: 'eGFR (mL/min/1.73m²)', font:{family:"'Noto Sans JP',sans-serif"} },
           grid: { color: '#eef2f1' }
         }
