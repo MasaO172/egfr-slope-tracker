@@ -286,12 +286,15 @@
   .event-legend span::before{content:'●';margin-right:4px;}
   @media(max-width:640px){.visit-notes{grid-template-columns:1fr;}.event-history li{grid-template-columns:1fr;gap:3px;}}
   .patient-empty{font-size:12px;color:var(--ink-soft);padding:12px;text-align:center;}
+
+  #p-meds{height:130px;min-height:130px;}
+  .renal-drug-grid>label.glp-combined{grid-column:1 / -1;min-width:0;overflow-wrap:anywhere;}
 </style>
 </head>
 <body>
 
 <header>
-  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.3</span></h1>
+  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.4</span></h1>
   <p>肥満・代謝外来 腎機能フォローアップ支援 &mdash; 傾き(スロープ)は mL/min/1.73m²/年 で算出</p>
 </header>
 
@@ -368,7 +371,7 @@
           <label class="renal-drug-check"><input type="checkbox" id="rp-ace-arb">ACE/ARB</label>
           <label class="renal-drug-check"><input type="checkbox" id="rp-mra">MRA</label>
           <label class="renal-drug-check"><input type="checkbox" id="rp-sglt2">SGLT-2阻害薬</label>
-          <label class="renal-drug-check"><input type="checkbox" id="rp-glp1">GLP-1製剤</label>
+          <label class="renal-drug-check glp-combined"><input type="checkbox" id="rp-glp1">GLP-1作動薬・GIP/GLP-1作動薬</label>
           <label class="renal-drug-check"><input type="checkbox" id="rp-arni">ARNI</label>
         </div>
       </div>
