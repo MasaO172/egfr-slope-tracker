@@ -294,7 +294,7 @@
 <body>
 
 <header>
-  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.4</span></h1>
+  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.5</span></h1>
   <p>肥満・代謝外来 腎機能フォローアップ支援 &mdash; 傾き(スロープ)は mL/min/1.73m²/年 で算出</p>
 </header>
 
@@ -364,6 +364,21 @@
 
       <label>使用薬剤(フリーコメント)</label>
       <textarea id="p-meds" placeholder="例: SGLT2阻害薬、ARB、GLP-1受容体作動薬 など"></textarea>
+
+      <div class="renal-drug-box">
+        <div class="renal-drug-title">注意する薬剤</div>
+        <div class="renal-drug-grid">
+          <label class="renal-drug-check"><input type="checkbox" id="cd-metformin">メトホルミン</label>
+          <label class="renal-drug-check"><input type="checkbox" id="cd-thiazolidine">チアゾリジン</label>
+          <label class="renal-drug-check"><input type="checkbox" id="cd-su">SU薬</label>
+          <label class="renal-drug-check"><input type="checkbox" id="cd-glinide">グリニド</label>
+          <label class="renal-drug-check"><input type="checkbox" id="cd-imeglimin">イメグリミン</label>
+          <label class="renal-drug-check"><input type="checkbox" id="cd-fibrate">フィブラート</label>
+          <label class="renal-drug-check"><input type="checkbox" id="cd-bisphosphonate">ビスホスホネート</label>
+          <label class="renal-drug-check"><input type="checkbox" id="cd-activeVitD">活性型VitD</label>
+          <label class="renal-drug-check"><input type="checkbox" id="cd-nsaids">NSAIDs</label>
+        </div>
+      </div>
 
       <div class="renal-drug-box">
         <div class="renal-drug-title">腎保護作用のある薬剤</div>
@@ -478,6 +493,7 @@ function uid(){ return 'p' + newUUID(); }
 function blankProfile(){
   return {
     id:'', age:'', sex:'male', height:'', weight:'', comorbid:'', meds:'', dmOnsetYear:'',
+    cautionDrugs: { metformin: false, thiazolidine: false, su: false, glinide: false, imeglimin: false, fibrate: false, bisphosphonate: false, activeVitD: false, nsaids: false },
     renalProtective:{ aceArb:false, mra:false, sglt2:false, glp1:false, arni:false },
     relatedDrugs:{ urateLowering:false, diuretic:false }
   };
@@ -642,6 +658,26 @@ renalDrugFields.forEach(([inputId, field]) => {
   });
 });
 
+const cautionDrugFields = [
+    ['cd-metformin', 'metformin'],
+    ['cd-thiazolidine', 'thiazolidine'],
+    ['cd-su', 'su'],
+    ['cd-glinide', 'glinide'],
+    ['cd-imeglimin', 'imeglimin'],
+    ['cd-fibrate', 'fibrate'],
+    ['cd-bisphosphonate', 'bisphosphonate'],
+    ['cd-activeVitD', 'activeVitD'],
+    ['cd-nsaids', 'nsaids']
+];
+cautionDrugFields.forEach(([inputId, field]) => {
+  document.getElementById(inputId).addEventListener('change', e => {
+    const pt = getCurrentPatient();
+    if(!pt) return;
+    if(!pt.profile.cautionDrugs) pt.profile.cautionDrugs = {};
+    pt.profile.cautionDrugs[field] = e.target.checked;
+    saveChanges();
+  });
+});
 const relatedDrugFields = [
   ['rd-urate','urateLowering'],
   ['rd-diuretic','diuretic']
@@ -663,6 +699,9 @@ function setFormDisabled(disabled){
   renalDrugFields.forEach(([inputId]) => {
     document.getElementById(inputId).disabled = disabled;
   });
+  cautionDrugFields.forEach(([inputId]) => {
+    document.getElementById(inputId).disabled = disabled;
+  });
   relatedDrugFields.forEach(([inputId]) => {
     document.getElementById(inputId).disabled = disabled;
   });
@@ -681,6 +720,7 @@ function loadPatientIntoForm(){
     document.getElementById('p-dm-onset').value = '';
     updateDuration();
     renalDrugFields.forEach(([inputId]) => { document.getElementById(inputId).checked = false; });
+    cautionDrugFields.forEach(([inputId]) => { document.getElementById(inputId).checked = false; });
     relatedDrugFields.forEach(([inputId]) => { document.getElementById(inputId).checked = false; });
     setFormDisabled(true);
     updateBMI();
@@ -702,6 +742,10 @@ function loadPatientIntoForm(){
     document.getElementById(inputId).checked = !!renalProtective[field];
   });
   const relatedDrugs = pt.profile.relatedDrugs || {};
+  const cautionDrugs = pt.profile.cautionDrugs || {};
+  cautionDrugFields.forEach(([inputId, field]) => {
+    document.getElementById(inputId).checked = !!cautionDrugs[field];
+  });
   relatedDrugFields.forEach(([inputId, field]) => {
     document.getElementById(inputId).checked = !!relatedDrugs[field];
   });
@@ -1113,7 +1157,7 @@ function flatten(list){
   for(const p of list){
     out.set(key(p.id,'exists'),true);
     for(const f of profileFields) out.set(key(p.id,'profile',f),String(p.profile[f]??''));
-    for(const [group,fields] of [['renalProtective',renalDrugFields],['relatedDrugs',relatedDrugFields]])
+    for(const [group,fields] of [['cautionDrugs',cautionDrugFields],['renalProtective',renalDrugFields],['relatedDrugs',relatedDrugFields]])
       for(const [,f] of fields) out.set(key(p.id,group,f),!!p.profile[group]?.[f]);
     for(const v of p.visits){
       out.set(key(p.id,'visit',v.id,'exists'),true);
@@ -1130,6 +1174,7 @@ function validateRecord(r){
   if(k.length===2&&k[1]==='exists')valid=typeof r.v==='boolean';
   if(k.length===3&&k[1]==='profile'&&profileFields.includes(k[2]))valid=typeof r.v==='string';
   if(k.length===3&&k[1]==='renalProtective'&&renalDrugFields.some(x=>x[1]===k[2]))valid=typeof r.v==='boolean';
+  if(k.length===3&&k[1]==='cautionDrugs'&&cautionDrugFields.some(x=>x[1]===k[2]))valid=typeof r.v==='boolean';
   if(k.length===3&&k[1]==='relatedDrugs'&&relatedDrugFields.some(x=>x[1]===k[2]))valid=typeof r.v==='boolean';
   if(k.length===4&&k[1]==='visit')valid=k[3]==='exists'?typeof r.v==='boolean':visitFields.includes(k[3])&&typeof r.v==='string';
   if(!valid)throw Error('未対応の同期記録です');return r;
@@ -1219,7 +1264,7 @@ function downloadBackup(){
 function normalizeLegacy(data){
   const loaded=Array.isArray(data?.patients)?data.patients:data?.profile?[{id:uid(),profile:data.profile,visits:data.visits||[]}]:null;
   if(!loaded)throw Error('患者データの形式が異なります');
-  return loaded.map(p=>{if(!p||!p.profile||!Array.isArray(p.visits||[]))throw Error('患者データが不正です');const profile=blankProfile();for(const f of profileFields)if(p.profile[f]!=null)profile[f]=String(p.profile[f]);for(const [g,fs] of [['renalProtective',renalDrugFields],['relatedDrugs',relatedDrugFields]])for(const [,f] of fs)profile[g][f]=p.profile[g]?.[f]===true;return {id:String(p.id||uid()),profile,visits:(p.visits||[]).map(v=>{const x={id:String(v.id||uid()),date:'',egfr:'',protein:'未実施',albumin:'',addedMeds:'',stoppedMeds:'',eventNote:''};for(const f of visitFields)if(v[f]!=null)x[f]=String(v[f]);return x;})};});
+  return loaded.map(p=>{if(!p||!p.profile||!Array.isArray(p.visits||[]))throw Error('患者データが不正です');const profile=blankProfile();for(const f of profileFields)if(p.profile[f]!=null)profile[f]=String(p.profile[f]);for(const [g,fs] of [['cautionDrugs',cautionDrugFields],['renalProtective',renalDrugFields],['relatedDrugs',relatedDrugFields]])for(const [,f] of fs)profile[g][f]=p.profile[g]?.[f]===true;return {id:String(p.id||uid()),profile,visits:(p.visits||[]).map(v=>{const x={id:String(v.id||uid()),date:'',egfr:'',protein:'未実施',albumin:'',addedMeds:'',stoppedMeds:'',eventNote:''};for(const f of visitFields)if(v[f]!=null)x[f]=String(v[f]);return x;})};});
 }
 async function importBackup(event){
   const f=event.target.files[0];event.target.value='';if(!f)return;
