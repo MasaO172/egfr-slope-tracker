@@ -289,12 +289,21 @@
 
   #p-meds{height:130px;min-height:130px;}
   .renal-drug-grid>label.glp-combined{grid-column:1 / -1;min-width:0;overflow-wrap:anywhere;}
+#renalReview{padding:12px 14px;border:1px solid #b5d2cd;border-radius:10px;background:#f5fbfa;color:#164941;margin-bottom:16px;font-size:14px;line-height:1.65}
+.rrRow{margin:6px 0;padding:6px 10px;border-left:4px solid #cc8307;background:#fff5da;color:#663d00}
+.rrRed{border-color:#ba2032;background:#ffebed;color:#901626}
+.rrNote{font-size:12px;color:#455860;margin-top:6px}
+#renalJump{font-size:12px;margin-left:10px;text-decoration:underline}
+@media print{#renalJump{display:none!important}.rrRow{page-break-inside:avoid}}
 </style>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#115d55">
+<link rel="apple-touch-icon" href="./icon192.png">
 </head>
 <body>
 
 <header>
-  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.5</span></h1>
+  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.6</span></h1>
   <p>肥満・代謝外来 腎機能フォローアップ支援 &mdash; 傾き(スロープ)は mL/min/1.73m²/年 で算出</p>
 </header>
 
@@ -366,7 +375,7 @@
       <textarea id="p-meds" placeholder="例: SGLT2阻害薬、ARB、GLP-1受容体作動薬 など"></textarea>
 
       <div class="renal-drug-box">
-        <div class="renal-drug-title">注意する薬剤</div>
+        <div class="renal-drug-title">注意する薬剤<a href="#renalReview" id="renalJump" style="display:none"></a></div>
         <div class="renal-drug-grid">
           <label class="renal-drug-check"><input type="checkbox" id="cd-metformin">メトホルミン</label>
           <label class="renal-drug-check"><input type="checkbox" id="cd-thiazolidine">チアゾリジン</label>
@@ -420,6 +429,7 @@
   <div>
 
     <div class="card">
+      <div id="renalReview" tabindex="-1" style="display:none" role="status" aria-live="polite" aria-atomic="true"></div>
       <h2>eGFR・尿アルブミン推移とスロープ</h2>
       <div class="slope-panel" id="slope-panel">
         <div class="metric status-na">
@@ -674,7 +684,7 @@ cautionDrugFields.forEach(([inputId, field]) => {
     const pt = getCurrentPatient();
     if(!pt) return;
     if(!pt.profile.cautionDrugs) pt.profile.cautionDrugs = {};
-    pt.profile.cautionDrugs[field] = e.target.checked;
+    pt.profile.cautionDrugs[field] = e.target.checked; renalReview(pt);
     saveChanges();
   });
 });
@@ -1003,7 +1013,63 @@ function collectAlbumin(pt) {
     return v.date && isFinite(dayNum(v.date)) && v.albumin != null && String(v.albumin).trim() !== '' && isFinite(Number(v.albumin)) && Number(v.albumin) >= 0;
   }).map(function(v) { return {date:v.date, albumin:Number(v.albumin)}; }).sort(function(a,b) { return dayNum(a.date)-dayNum(b.date); });
 }
+function renalReview(pt){
+  var box=document.getElementById('renalReview'), jump=document.getElementById('renalJump');
+  var c=pt && pt.profile && pt.profile.cautionDrugs || {}, selected=0;
+  cautionDrugFields.forEach(function(f){if(c[f[1]]) selected++;});
+  box.style.display=selected?'block':'none';
+  jump.style.display=selected?'inline-block':'none';
+  if(!selected){box.innerHTML='';return;}
+  var date='',g=null,bad=false,conflict=false,newest='',now=new Date(),rows=[],urgent=false;
+  function two(n){return n<10?'0'+n:String(n);}
+  var today=now.getFullYear()+'-'+two(now.getMonth()+1)+'-'+two(now.getDate());
+  (pt.visits||[]).forEach(function(v){
+    var d=String(v.date||''),s=v.egfr==null?'':String(v.egfr).trim();
+    var valid=/^\d{4}-\d{2}-\d{2}$/.test(d) && isFinite(Date.parse(d+'T00:00:00Z')) && new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d && d<=today;
+    if(valid && d>newest)newest=d;
+    if(!s)return;
+    if(!valid || !/^(?:\d+\.?\d*|\.\d+)$/.test(s) || !isFinite(Number(s))){bad=true;return;}
+    if(d>date){date=d;g=Number(s);conflict=false;}
+    else if(d===date && g!==Number(s))conflict=true;
+  });
+  function row(tag,name,msg,red){
+    if(red)urgent=true;
+    rows.push('<div class="rrRow'+(red?' rrRed':'')+'"><b>'+tag+'　'+name+'</b>　'+msg+'</div>');
+  }
+  if(bad)row('入力確認','','日付なし・未来日・形式不正の測定値を除外しました。最新値か確認してください。');
+  if(conflict)row('判定保留',date,'同日に異なるeGFRがあります。測定値を確認してください。',true);
+  else if(g===null)row('判定保留','','受診日とeGFRを同じ行に入力してください。');
+  else {
+    if(newest>date)row('前回値を使用','','直近の受診日にeGFRの入力がありません。');
+    if(c.metformin && g<60){
+      if(g<30)row('禁忌','メトホルミン','eGFR 30未満。乳酸アシドーシスのリスク。配合剤も確認。',true);
+      else row('用量確認','メトホルミン','メトグルコの1日上限目安 <strong>'+(g<45?'750':'1,500')+' mg/日</strong>。'+(g<45?'有益性が危険性を上回る場合のみ。':'')+'配合剤を含む総量と製品別上限を確認。腎機能を頻回に確認。');
+    }
+    if(c.imeglimin && g<45){
+      if(g<10)row('非推奨','イメグリミン','eGFR 10未満（透析を含む）は投与非推奨。',true);
+      else row('用量確認','イメグリミン','ツイミーグは <strong>1回500 mg・1日'+(g<15?'1回</strong>。有益性が危険性を上回る場合のみ。腎機能を頻回に確認。':'2回（朝夕）</strong>。'));
+    }
+    if(g<60){
+      var tag=g<30?'重点確認':'確認';
+      if(c.thiazolidine)row(tag,'チアゾリジン','ピオグリタゾンは重篤な腎機能障害で禁忌。浮腫・心不全も確認。');
+      if(c.su)row(tag,'SU薬','遷延性低血糖に注意。重篤な腎機能障害での禁忌を成分別に確認。');
+      if(c.glinide)row(tag,'グリニド','低血糖に注意。ナテグリニドなど成分ごとの腎機能・透析時の制限を確認。');
+      if(c.fibrate)row(tag,'フィブラート','成分別に血清Cr・Ccrなどの制限を確認。スタチン併用と横紋筋融解症に注意。');
+      if(c.bisphosphonate)row(tag,'ビスホスホネート','製剤ごとのCcr基準と低Ca血症のリスクを確認。eGFRでCcrを代用しない。');
+      if(c.activeVitD)row(tag,'活性型VitD','高Ca血症に注意。血清Caと腎機能の推移を確認。');
+      if(c.nsaids)row(tag,'NSAIDs','急性腎障害に注意。剤形・投与期間・脱水・利尿薬やRAS阻害薬の併用を確認。');
+    }
+  }
+  var title='薬剤確認　'+(date && !conflict?date+'　eGFR '+g+' mL/min/1.73m²':'測定値を確認');
+  jump.textContent=(urgent?'要確認':rows.length?'確認事項あり':'判定を見る')+' ↓';
+  jump.style.color=urgent?'#a11722':'#865000';
+  var output='<b>'+title+'</b>'+ (rows.join('')||'<div>選択した薬剤で表示基準に該当するものはありません。</div>')+
+    '<div class="rrNote">チェック済みの'+selected+'項目のみ。実処方量・透析・急性変化は未評価です。最新の電子添文と照合してください。 <button type="button" style="font-size:12px;padding:3px 7px;color:#164941;background:white;border:1px solid #aac7c2;border-radius:5px" onclick="var n=this.nextElementSibling;n.style.display=n.style.display? &quot;&quot; : &quot;none&quot;">基準・出典</button><span style="display:none"><br>成人の安定した腎機能を想定。メトグルコは60未満、ツイミーグは45未満で電子添文に基づく情報を表示。他7項目の60未満での確認・30未満での重点確認は本ツール独自の目安で、禁忌や減量の境界ではありません。Ccr・透析・急性腎障害・用量超過は判定しません。表示がなくても安全を保証しません。<br>参照（2026年12月確認）　国内電子添文 メトグルコ、ツイミーグ、ピオグリタゾン、フェノフィブラート、エルデカルシトール、ゾレドロン酸など。日本糖尿病学会「2型糖尿病の薬物療法のアルゴリズム」第2版、日本腎臓学会「エビデンスに基づくCKD診療ガイドライン2023」第11章。基準は自動更新されません。</span></div>';
+  if(box._last!==output){box.innerHTML=output;box._last=output;}
+}
+
 function recompute(){
+  renalReview(getCurrentPatient());
   const pt = getCurrentPatient();
   const emptyNote = document.getElementById('empty-note');
   const chartBox = document.getElementById('chart-box');
@@ -1291,5 +1357,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateDura
 setInterval(updateDuration,60000);
 
 </script>
-</body>
+<script>
+if('serviceWorker' in navigator && location.protocol!=='file:'){
+ navigator.serviceWorker.register('./sw.js').catch(function(){console.warn('オフライン機能を利用できません');});
+}
+</script></body>
 </html>
