@@ -295,6 +295,11 @@
 .rrNote{font-size:12px;color:#455860;margin-top:6px}
 #renalJump{font-size:12px;margin-left:10px;text-decoration:underline}
 @media print{#renalJump{display:none!important}.rrRow{page-break-inside:avoid}}
+  .eyeGroup{border:0;padding:0;margin:12px 0 14px;min-width:0}
+  .eyeGroup legend{padding:0;font-size:13px;font-weight:bold;color:#254e46}
+  .eyeGroup label{display:inline-block;cursor:pointer;margin:6px 5px 0 0;padding:5px 8px;background:#f1f7f6;border:1px solid #cfe1dd;border-radius:6px;font-size:13px;color:#164941}
+  .eyeGroup input[type=radio]{width:auto;vertical-align:middle;margin:0 5px 2px 0}
+  .eyeGroup input:checked+span{font-weight:bold;color:#005d50}
 </style>
 <link rel="manifest" href="./manifest.webmanifest">
 <meta name="theme-color" content="#115d55">
@@ -303,7 +308,7 @@
 <body>
 
 <header>
-  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.6</span></h1>
+  <h1>eGFRスロープ管理ツール <span style="font-size:12px;font-weight:500;">v2.7</span></h1>
   <p>肥満・代謝外来 腎機能フォローアップ支援 &mdash; 傾き(スロープ)は mL/min/1.73m²/年 で算出</p>
 </header>
 
@@ -370,6 +375,11 @@
         </div>
       </div>
       <p class="duration-note" id="duration-note">現在の西暦 − 発症年（自動計算）</p>
+      <fieldset class="eyeGroup"><legend>糖尿病網膜症</legend>
+        <label><input type="radio" name="retinopathy" value="yes"><span>あり</span></label>
+        <label><input type="radio" name="retinopathy" value="no"><span>なし</span></label>
+        <label><input type="radio" name="retinopathy" value="" checked><span>未確認</span></label>
+      </fieldset>
 
       <label>使用薬剤(フリーコメント)</label>
       <textarea id="p-meds" placeholder="例: SGLT2阻害薬、ARB、GLP-1受容体作動薬 など"></textarea>
@@ -449,7 +459,7 @@
         </div>
       </div>
       <div class="empty-note" id="empty-note">受診データを2件以上入力するとグラフとスロープが表示されます。</div>
-      <p class="footnote" style="margin:6px 0">左軸：eGFR（緑の点）、右軸：尿アルブミン mg/gCr（青の四角・実測値を結ぶ線）。未測定は描画しません。スロープはeGFRのみで計算します。</p>
+      <p class="footnote" style="margin:6px 0">緑の点はeGFR、日付の上の青い数字は尿アルブミン（mg/gCr）です。測定日のみ表示します。スロープはeGFRのみで計算します。</p>
       <div class="chart-box" id="chart-box" style="display:none;">
         <canvas id="egfr-chart"></canvas>
       </div>
@@ -473,7 +483,7 @@
       <div class="toolbar">
         <button class="btn small" id="add-visit-btn" onclick="addVisit()">＋ 受診データを追加</button>
       </div>
-      <p class="footnote">各受診日の下に薬剤変更・イベントを記録できます。eGFR未測定の日は空欄のまま記録できます。</p>
+      <p class="footnote">新しい受診日が上に並びます。日付未入力の行は先頭に表示します。各受診日の下に薬剤変更・イベントを記録できます。eGFR未測定の日は空欄のまま記録できます。</p>
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -502,7 +512,7 @@ function uid(){ return 'p' + newUUID(); }
 
 function blankProfile(){
   return {
-    id:'', age:'', sex:'male', height:'', weight:'', comorbid:'', meds:'', dmOnsetYear:'',
+    id:'', age:'', sex:'male', height:'', weight:'', comorbid:'', meds:'', dmOnsetYear:'', retinopathy:'',
     cautionDrugs: { metformin: false, thiazolidine: false, su: false, glinide: false, imeglimin: false, fibrate: false, bisphosphonate: false, activeVitD: false, nsaids: false },
     renalProtective:{ aceArb:false, mra:false, sglt2:false, glp1:false, arni:false },
     relatedDrugs:{ urateLowering:false, diuretic:false }
@@ -717,7 +727,26 @@ function setFormDisabled(disabled){
   });
 }
 
+var eyeRadios=document.getElementsByName('retinopathy');
+function displayEye(pt){
+  var value=pt && pt.profile.retinopathy;
+  if(value!=='yes' && value!=='no')value='';
+  for(var j=0;j<eyeRadios.length;j++){
+    eyeRadios[j].disabled=!pt;
+    eyeRadios[j].checked=eyeRadios[j].value===value;
+  }
+}
+for(var eyeIndex=0;eyeIndex<eyeRadios.length;eyeIndex++){
+  eyeRadios[eyeIndex].onchange=function(){
+    var pt=getCurrentPatient();
+    if(pt && this.checked){
+      pt.profile.retinopathy=this.value;
+      saveChanges();
+    }
+  };
+}
 function loadPatientIntoForm(){
+  displayEye(getCurrentPatient());
   const pt = getCurrentPatient();
   if(!pt){
     document.getElementById('p-id').value = '';
@@ -768,8 +797,10 @@ function loadPatientIntoForm(){
 function addVisit(){
   const pt = getCurrentPatient();
   if(!pt) return;
-  pt.visits.push({ id: uid(), date:'', egfr:'', protein:'未実施', albumin:'', addedMeds:'', stoppedMeds:'', eventNote:'' });
+  pt.visits.unshift({ id: uid(), date:'', egfr:'', protein:'未実施', albumin:'', addedMeds:'', stoppedMeds:'', eventNote:'' });
   renderVisits();
+    var first=document.querySelector('#visit-body .visit-main input');
+    if(first)first.focus();
   saveChanges();
 }
 
@@ -796,14 +827,11 @@ function updateVisit(id, field, value){
 }
 
 function sortVisitsByDate(visitArr){
-  visitArr.sort((a, b) => {
-    if(!a.date && !b.date) return 0;
-    if(!a.date) return 1;   // 日付未入力の行は末尾へ
-    if(!b.date) return -1;
-    return new Date(a.date) - new Date(b.date); // 古い日付が上
-  });
+  return visitArr.map(function(v,i){return {v:v,i:i};}).sort(function(a,b){
+    if(!a.v.date || !b.v.date) return a.v.date?1:b.v.date?-1:a.i-b.i;
+    return dayNum(b.v.date)-dayNum(a.v.date) || a.i-b.i;
+  }).map(function(item){return item.v;});
 }
-
 function renderVisits(){
   const tbody = document.getElementById('visit-body');
   tbody.innerHTML = '';
@@ -815,9 +843,7 @@ function renderVisits(){
     return;
   }
 
-  sortVisitsByDate(pt.visits);
-
-  pt.visits.forEach(v => {
+  sortVisitsByDate(pt.visits).forEach(v => {
     if(!v.id) v.id = uid();
     const tr = document.createElement('tr');
     tr.className = 'visit-main';
@@ -950,22 +976,23 @@ function eventMarkerPlugin(events){
 function albuminLabelPlugin(albumin){
   return {id:'albuminDateLabels',afterDraw(c){
     const {ctx,chartArea:a,scales:{x}}=c;
-    if(!a||!x||!albumin.length) return;
-    ctx.save();
-    ctx.fillStyle='#245fb7';
-    ctx.font='bold 11px sans-serif';
-    ctx.textAlign='center';
-    ctx.textBaseline='middle';
-    let lastPx=-Infinity, lastLevel=0;
-    for(const item of albumin){
-      const px=x.getPixelForValue(dayNum(item.date));
-      const level = px-lastPx<30 ? 1-lastLevel : 0;
-      const y = a.bottom-10-level*13;
-      ctx.fillText(formatAlbuminValue(item.albumin), px, y);
-      lastPx=px;
-      lastLevel=level;
+    if(!a||!x||!albumin.length||!c.width) return;
+    const band=albuminRows(ctx,albumin,d=>x.getPixelForValue(d),c.width);
+    const required=band.height+4;
+    if(x.options.grid.tickLength<required){
+      if(!c.$bandPending){
+        c.$bandPending=true;
+        requestAnimationFrame(()=>{
+          if(!c.canvas)return;
+          c.$bandPending=false;
+          c.canvas.parentNode.style.height=(320+required)+'px';
+          c.options.scales.x.grid.tickLength=required;
+          c.resize();c.update('none');
+        });
+      }
+      return;
     }
-    ctx.restore();
+    paintAlbumin(ctx,band,a.bottom,c.width);
   }};
 }
 
@@ -1126,6 +1153,35 @@ function formatDayNum(value){
   return `${y}/${m}/${day}`;
 }
 
+function albuminRows(ctx, items, project, width) {
+  var ends=[], labels=[];
+  ctx.save();
+  ctx.font='bold 12px sans-serif';
+  items.forEach(function(item){
+    var txt=formatAlbuminValue(item.albumin), half=ctx.measureText(txt).width/2;
+    var pos=project(dayNum(item.date)), x=Math.max(half+4,Math.min(width-half-4,pos));
+    var row=0;
+    while(row<ends.length && ends[row]+7>x-half) row++;
+    ends[row]=x+half;
+    labels.push({text:txt,x:x,pos:pos,row:row});
+  });
+  ctx.restore();
+  return {labels:labels,height:ends.length?14+18*ends.length:0};
+}
+function paintAlbumin(ctx, band, bottom, width){
+  if(!band.height)return;
+  ctx.save();
+  ctx.fillStyle='#eef6ff';
+  ctx.fillRect(0,bottom+7,width,band.height-7);
+  ctx.font='bold 12px sans-serif';
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  band.labels.forEach(function(t){
+    ctx.fillStyle='#7ca4ce';ctx.fillRect(t.pos-1,bottom+7,2,4);
+    ctx.fillStyle='#164e95';ctx.fillText(t.text,t.x,bottom+20+t.row*18);
+  });
+  ctx.restore();
+}
+
 function formatAlbuminValue(value){
   const n = Number(value);
   if(!Number.isFinite(n)) return '';
@@ -1147,6 +1203,9 @@ function renderChart(valid, slope, intercept, t0, events, albumin){
   const minDay=Math.min(...days),maxDay=Math.max(...days),pad=Math.max(2,(maxDay-minDay)*.04);
 
   if(chart) chart.destroy();
+  const parent=ctx.canvas.parentNode, width=parent.clientWidth||640;
+  const gap=albumin.length?albuminRows(ctx,albumin,d=>75+(d-minDay+pad)/(maxDay-minDay+2*pad)*Math.max(1,width-150),width).height+4:8;
+  parent.style.height=(320+(albumin.length?gap:0))+'px';
   chart = new Chart(ctx, {
     type: 'scatter',
     plugins: [eventMarkerPlugin(events), albuminLabelPlugin(albumin)],
@@ -1197,7 +1256,7 @@ function renderChart(valid, slope, intercept, t0, events, albumin){
             maxRotation: 40, minRotation: 0
           },
           title: { display: true, text: '受診日', font:{family:"'Noto Sans JP',sans-serif"} },
-          grid: { color: '#eef2f1' }
+          grid: { color: '#eef2f1',tickLength:gap,tickColor:'transparent' }
         },
         y: {
           position:'left',display:valid.length>0,
@@ -1215,7 +1274,7 @@ const SYNC_FORMAT='egfr-slope-records-v1';
 const newUUID=()=>crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
 const deviceId=newUUID();
 let records=new Map(), clock=0, committed=new Map(), savedRaw=null, saveError='', syncError='', stale=false, syncDir=null, busy=false, syncTimer=null, lastSync='', remote=new Map(), seenFiles=new Set(), deferred=false;
-const profileFields=['id','age','sex','height','weight','comorbid','meds','dmOnsetYear'];
+const profileFields=['id','age','sex','height','weight','comorbid','meds','dmOnsetYear','retinopathy'];
 const visitFields=['date','egfr','protein','albumin','addedMeds','stoppedMeds','eventNote'];
 const key=(...parts)=>JSON.stringify(parts);
 function flatten(list){
@@ -1287,7 +1346,7 @@ function saveChanges(){
   if(changes.length){clock++;for(const [k,v] of changes)records.set(k,{k,v,n:clock,writer:deviceId});committed=next;}
   const ok=persistRecords();if(ok&&syncDir){clearTimeout(syncTimer);syncTimer=setTimeout(runSync,1000);}return ok;
 }
-function editing(){const el=document.activeElement;return !!el&&(el.matches('#p-id,#p-age,#p-sex,#p-height,#p-weight,#p-comorbid,#p-meds,#p-dm-onset,#visit-body input,#visit-body select,#visit-body textarea'));}
+function editing(){const el=document.activeElement;return !!el&&(el.matches('#p-id,#p-age,#p-sex,#p-height,#p-weight,#p-comorbid,#p-meds,#p-dm-onset,.eyeGroup input,#visit-body input,#visit-body select,#visit-body textarea'));}
 function handleDB(value,write=false){return new Promise((resolve,reject)=>{const req=indexedDB.open('egfr-slope-handles-v2',1);req.onupgradeneeded=()=>req.result.createObjectStore('handles');req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,tx=db.transaction('handles',write?'readwrite':'readonly'),s=tx.objectStore('handles');const q=write?(value?s.put(value,'sync'):s.delete('sync')):s.get('sync');tx.oncomplete=()=>{db.close();resolve(q.result)};tx.onerror=()=>{db.close();reject(tx.error)};tx.onabort=()=>{db.close();reject(tx.error)};};});}
 async function connectSync(){
   if(!window.showDirectoryPicker)return;
